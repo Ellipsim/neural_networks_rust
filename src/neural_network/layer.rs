@@ -1,32 +1,27 @@
+use crate::neural_network::gradients::ParameterGradients;
+use crate::neural_network::parameters::Parameter;
+use crate::neural_network::tensor::Tensor;
 
-use ndarray::Array2;
+pub mod dense;
+pub mod conv2d;
+pub mod max_pool2d;
+pub mod flatten;
 
-#[derive(Clone, Debug)]
-pub struct Layer {
-    // Shape: (input_size, output_size)
-    pub weights: Array2<f32>,
+pub trait Layer {
+    type Cache;
 
-    // Shape: (1, output_size)
-    pub biases: Array2<f32>,
-}
+    fn forward(
+        &self,
+        input: &Tensor,
+    ) -> (Tensor, Self::Cache);
 
-impl Layer {
-    pub fn new(
-        weights: Array2<f32>,
-        biases: Array2<f32>,
-    ) -> Self {
-        assert!(weights.nrows() > 0);
-        assert!(weights.ncols() > 0);
-        assert_eq!(biases.dim(), (1, weights.ncols()));
+    fn backward(
+        &self,
+        output_gradient: &Tensor,
+        cache: &Self::Cache,
+    ) -> (Tensor, Vec<ParameterGradients>);
 
-        Self { weights, biases }
-    }
+    fn parameters(&self) -> Vec<&Parameter>;
 
-    pub fn input_size(&self) -> usize {
-        self.weights.nrows()
-    }
-
-    pub fn output_size(&self) -> usize {
-        self.weights.ncols()
-    }
+    fn parameters_mut(&mut self) -> Vec<&mut Parameter>;
 }

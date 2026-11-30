@@ -1,6 +1,5 @@
-
 use crate::neural_network::gradients::NetworkGradients;
-use crate::neural_network::network::Network;
+use crate::neural_network::parameters::Parameter;
 
 pub mod adam;
 pub mod sgd;
@@ -8,7 +7,7 @@ pub mod sgd;
 pub trait Optimizer {
     fn update(
         &mut self,
-        network: &mut Network,
+        parameters: &mut [&mut Parameter],
         gradients: &NetworkGradients,
     );
 }

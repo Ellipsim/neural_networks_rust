@@ -1,9 +1,8 @@
-
-use ndarray::Array2;
+use ndarray::ArrayD;
 
 use crate::neural_network::gradients::NetworkGradients;
-use crate::neural_network::network::Network;
 use crate::neural_network::optimizers::Optimizer;
+use crate::neural_network::parameters::Parameter;
 
 #[derive(Clone, Debug)]
 pub struct Adam {
@@ -13,14 +12,15 @@ pub struct Adam {
     pub epsilon: f32,
     pub timestep: usize,
 
-    first_moments: Vec<Array2<f32>>,
-    second_moments: Vec<Array2<f32>>,
-    first_bias_moments: Vec<Array2<f32>>,
-    second_bias_moments: Vec<Array2<f32>>,
+    first_moments: Vec<ArrayD<f32>>,
+    second_moments: Vec<ArrayD<f32>>,
 }
 
 impl Adam {
-    pub fn new(network: &Network, learning_rate: f32) -> Self {
+    pub fn new(
+        parameters: &[&Parameter],
+        learning_rate: f32,
+    ) -> Self {
         Self {
             learning_rate,
             beta1: 0.9,
@@ -28,20 +28,18 @@ impl Adam {
             epsilon: 1e-8,
             timestep: 0,
 
-            first_moments: network.layers.iter()
-                .map(|layer| Array2::zeros(layer.weights.dim()))
+            first_moments: parameters
+                .iter()
+                .map(|parameter| {
+                    ArrayD::zeros(parameter.values.raw_dim())
+                })
                 .collect(),
 
-            second_moments: network.layers.iter()
-                .map(|layer| Array2::zeros(layer.weights.dim()))
-                .collect(),
-
-            first_bias_moments: network.layers.iter()
-                .map(|layer| Array2::zeros(layer.biases.dim()))
-                .collect(),
-
-            second_bias_moments: network.layers.iter()
-                .map(|layer| Array2::zeros(layer.biases.dim()))
+            second_moments: parameters
+                .iter()
+                .map(|parameter| {
+                    ArrayD::zeros(parameter.values.raw_dim())
+                })
                 .collect(),
         }
     }
@@ -50,39 +48,43 @@ impl Adam {
 impl Optimizer for Adam {
     fn update(
         &mut self,
-        network: &mut Network,
+        parameters: &mut [&mut Parameter],
         gradients: &NetworkGradients,
     ) {
-        assert_eq!(network.layers.len(), gradients.layers.len());
+        assert_eq!(parameters.len(), gradients.parameters.len());
+        assert_eq!(parameters.len(), self.first_moments.len());
+        assert_eq!(parameters.len(), self.second_moments.len());
 
         self.timestep += 1;
 
-        let correction1 = 1.0 - self.beta1.powi(self.timestep as i32);
-        let correction2 = 1.0 - self.beta2.powi(self.timestep as i32);
+        let correction1 =
+            1.0 - self.beta1.powi(self.timestep as i32);
 
-        for index in 0..network.layers.len() {
-            let layer = &mut network.layers[index];
-            let gradient = &gradients.layers[index];
+        let correction2 =
+            1.0 - self.beta2.powi(self.timestep as i32);
 
-            let weight_gradient = &gradient.weights;
-            let bias_gradient = &gradient.biases;
+        for index in 0..parameters.len() {
+            let parameter = &mut parameters[index];
+            let gradient = &gradients.parameters[index].values;
 
-            // First moment: exponential moving average of gradients.
-            self.first_moments[index].mapv_inplace(|x| x * self.beta1);
+            assert_eq!(
+                parameter.values.shape(),
+                gradient.shape()
+            );
+
+            // First moment.
+            self.first_moments[index]
+                .mapv_inplace(|x| x * self.beta1);
+
             self.first_moments[index] +=
-                &(weight_gradient * (1.0 - self.beta1));
+                &(gradient * (1.0 - self.beta1));
 
-            self.first_bias_moments[index].mapv_inplace(|x| x * self.beta1);
-            self.first_bias_moments[index] +=
-                &(bias_gradient * (1.0 - self.beta1));
+            // Second moment.
+            self.second_moments[index]
+                .mapv_inplace(|x| x * self.beta2);
 
-            // Second moment: exponential moving average of squared gradients.
-            self.second_moments[index].mapv_inplace(|x| x * self.beta2);
             self.second_moments[index] +=
-                &(weight_gradient.mapv(|x| x * x) * (1.0 - self.beta2));
-            self.second_bias_moments[index].mapv_inplace(|x| x * self.beta2);
-            self.second_bias_moments[index] +=
-                &(bias_gradient.mapv(|x| x * x) * (1.0 - self.beta2));
+                &(gradient.mapv(|x| x * x) * (1.0 - self.beta2));
 
             // Bias correction.
             let corrected_first =
@@ -91,21 +93,11 @@ impl Optimizer for Adam {
             let corrected_second =
                 &self.second_moments[index] / correction2;
 
-            let corrected_first_bias =
-                &self.first_bias_moments[index] / correction1;
+            // Parameter update.
+            let update = corrected_first
+                / (corrected_second.mapv(f32::sqrt) + self.epsilon);
 
-            let corrected_second_bias =
-                &self.second_bias_moments[index] / correction2;
-
-            // Parameter updates.
-            let weight_update = corrected_first /
-                (corrected_second.mapv(f32::sqrt) + self.epsilon);
-
-            let bias_update = corrected_first_bias /
-                (corrected_second_bias.mapv(f32::sqrt) + self.epsilon);
-
-            layer.weights -= &(weight_update * self.learning_rate);
-            layer.biases -= &(bias_update * self.learning_rate);
+            parameter.values -= &(update * self.learning_rate);
         }
     }
 }

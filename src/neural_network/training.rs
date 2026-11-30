@@ -1,14 +1,12 @@
-
-use ndarray::Array2;
+use ndarray::{Array2, Array4};
 use rand::seq::SliceRandom;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
 use crate::data::mnist::Mnist;
-use crate::neural_network::network::Network;
+use crate::neural_network::network::{LayerKind, Network};
 use crate::neural_network::optimizers::Optimizer;
 use crate::neural_network::evaluation::evaluate;
-
 
 const NUM_CLASSES: usize = 10;
 
@@ -39,24 +37,20 @@ pub fn train<O: Optimizer>(
     batch_size: usize,
     seed: u64,
     early_stopping: EarlyStopping,
-) -> Vec<TrainingResult> { 
+) -> Vec<TrainingResult> {
     assert!(batch_size > 0, "Batch size must be greater than zero");
     assert!(!network.layers.is_empty(), "Network must have at least one layer");
+    assert!(dataset.rows > 0 && dataset.cols > 0);
+    assert!(!dataset.labels.is_empty(), "Training dataset must not be empty");
 
     let image_size = dataset.rows * dataset.cols;
-    let input_size = network.layers[0].input_size();
-    let output_size = network.layers.last().unwrap().output_size();
 
-    assert_eq!(
-        image_size, input_size,
-        "Dataset image size must match network input size"
-    );
+    let output_size = match network.layers.last().unwrap() {
+        LayerKind::Dense(layer) => layer.output_size(),
+        _ => panic!("The network must end with a Dense layer"),
+    };
 
-    assert_eq!(
-        output_size, NUM_CLASSES,
-        "This training implementation expects 10 output classes"
-    );
-
+    assert_eq!(output_size, NUM_CLASSES);
     assert_eq!(
         dataset.images.len(),
         dataset.labels.len() * image_size,
@@ -64,10 +58,9 @@ pub fn train<O: Optimizer>(
     );
 
     assert!(
-    early_stopping.patience > 0,
-    "Early stopping patience must be greater than zero"
-);
-
+        early_stopping.patience > 0,
+        "Early stopping patience must be greater than zero"
+    );
     assert!(
         early_stopping.min_delta >= 0.0,
         "Early stopping min_delta cannot be negative"
@@ -75,8 +68,7 @@ pub fn train<O: Optimizer>(
 
     let mut best_validation_loss = f32::INFINITY;
     let mut epochs_without_improvement = 0;
-
-    let mut best_weights: Option<Vec<(Array2<f32>, Array2<f32>)>> = None;
+    let mut best_parameters: Option<Vec<ndarray::ArrayD<f32>>> = None;
 
     let total_images = dataset.labels.len();
     let mut history = Vec::with_capacity(epochs);
@@ -95,8 +87,7 @@ pub fn train<O: Optimizer>(
             let current_batch_size = batch_end - batch_start;
 
             let mut input_values =
-                Vec::with_capacity(current_batch_size * input_size);
-
+                Vec::with_capacity(current_batch_size * image_size);
             let mut target_values =
                 Vec::with_capacity(current_batch_size * NUM_CLASSES);
 
@@ -113,11 +104,47 @@ pub fn train<O: Optimizer>(
                 }
             }
 
-            let inputs = Array2::from_shape_vec(
-                (current_batch_size, input_size),
-                input_values,
-            )
-            .expect("Input batch has an invalid shape");
+            // Build either a flattened dense input or a 4D CNN input.
+            let inputs = match &network.layers[0] {
+                LayerKind::Dense(layer) => {
+                    assert_eq!(
+                        image_size,
+                        layer.input_size(),
+                        "Image size must match the dense network input size"
+                    );
+
+                    Array2::from_shape_vec(
+                        (current_batch_size, image_size),
+                        input_values,
+                    )
+                    .expect("Input batch has an invalid shape")
+                    .into_dyn()
+                }
+
+                LayerKind::Conv2D(layer) => {
+                    assert_eq!(
+                        layer.input_channels(),
+                        1,
+                        "MNIST CNN input must have one channel"
+                    );
+
+                    Array4::from_shape_vec(
+                        (
+                            current_batch_size,
+                            1,
+                            dataset.rows,
+                            dataset.cols,
+                        ),
+                        input_values,
+                    )
+                    .expect("CNN input batch has an invalid shape")
+                    .into_dyn()
+                }
+
+                _ => panic!(
+                    "The first network layer must be Dense or Conv2D"
+                ),
+            };
 
             let targets = Array2::from_shape_vec(
                 (current_batch_size, NUM_CLASSES),
@@ -125,10 +152,12 @@ pub fn train<O: Optimizer>(
             )
             .expect("Target batch has an invalid shape");
 
-            let (predictions, cache) =
-                network.forward(&inputs, activations);
+            let (predictions, cache) = network.forward(&inputs, activations);
 
-            // Calculate predictions and loss.
+            let predictions = predictions
+                .into_dimensionality::<ndarray::Ix2>()
+                .expect("Network output must be a 2D classification tensor");
+
             for row in 0..current_batch_size {
                 let actual = dataset.labels[indices[batch_start + row]] as usize;
 
@@ -148,31 +177,18 @@ pub fn train<O: Optimizer>(
                 total_loss -= probability.ln();
             }
 
-            // Backpropagation.
             let gradients =
                 network.backward(&predictions, &targets, &cache, activations);
 
-            // Update parameters using the selected optimizer.
-            optimizer.update(network, &gradients);
+            let mut parameters = network.parameters_mut();
+            optimizer.update(&mut parameters, &gradients);
         }
 
-        let average_loss = if total_images > 0 {
-            total_loss / total_images as f32
-        } else {
-            0.0
-        };
+        let average_loss = total_loss / total_images as f32;
+        let accuracy = correct_predictions as f32 / total_images as f32;
 
-        let accuracy = if total_images > 0 {
-            correct_predictions as f32 / total_images as f32
-        } else {
-            0.0
-        };
-
-        let validation_result = evaluate(
-            network,
-            validation_dataset,
-            activations,
-        );
+        let validation_result =
+            evaluate(network, validation_dataset, activations);
 
         let validation_loss = validation_result.average_loss;
 
@@ -186,42 +202,45 @@ pub fn train<O: Optimizer>(
             validation_accuracy: validation_result.accuracy,
         });
 
-        // Check whether validation loss has improved.
         if validation_loss < best_validation_loss - early_stopping.min_delta {
             best_validation_loss = validation_loss;
             epochs_without_improvement = 0;
 
-            // Save the weights and biases of the best model.
-            best_weights = Some(
-                network.layers
+            best_parameters = Some(
+                network
+                    .parameters()
                     .iter()
-                    .map(|layer| {
-                        (layer.weights.clone(), layer.biases.clone())
-                    })
-                    .collect()
+                    .map(|parameter| parameter.values.clone())
+                    .collect(),
             );
         } else {
             epochs_without_improvement += 1;
         }
 
-        // Stop if validation loss has not improved for enough epochs.
         if epochs_without_improvement >= early_stopping.patience {
             println!(
                 "Early stopping at epoch {}. Best validation loss: {:.4}",
                 epoch + 1,
                 best_validation_loss
             );
-
             break;
         }
     }
 
-    if let Some(best_weights) = best_weights {
-        for (layer, (weights, biases)) in
-            network.layers.iter_mut().zip(best_weights)
+    // Restore parameters from the best validation epoch.
+    if let Some(best_parameters) = best_parameters {
+        let mut parameters = network.parameters_mut();
+
+        assert_eq!(
+            parameters.len(),
+            best_parameters.len(),
+            "Saved parameter count does not match network"
+        );
+
+        for (parameter, best_values) in
+            parameters.iter_mut().zip(best_parameters)
         {
-            layer.weights = weights;
-            layer.biases = biases;
+            parameter.values = best_values;
         }
     }
 

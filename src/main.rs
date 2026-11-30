@@ -1,4 +1,3 @@
-
 use std::time::Instant;
 
 use neural_networks_rust::data::mnist::{load_dataset, split_dataset};
@@ -17,7 +16,7 @@ use neural_networks_rust::utils::experiment::{
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let total_start = Instant::now();
 
-    let seed = 42;
+    let seed: u64 = 42;
 
     // Load the original MNIST training dataset.
     let training_data = load_dataset(
@@ -26,11 +25,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     // Split it into training and validation datasets.
-    let (training_dataset, validation_dataset) = split_dataset(
-        training_data,
-        10_000,
-        seed,
-    );
+    let (training_dataset, validation_dataset) =
+        split_dataset(training_data, 10_000, seed);
 
     // Load the independent MNIST test dataset.
     let test_data = load_dataset(
@@ -38,27 +34,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "data/t10k-labels-idx1-ubyte/t10k-labels.idx1-ubyte",
     )?;
 
-    let architecture = vec![784, 128, 64, 10];
+    // Build the CNN.
+    let mut network = Network::mnist_cnn(Some(seed));
 
-    let activations = vec![
-        "relu".to_string(),
-        "relu".to_string(),
-        "softmax".to_string(),
+    // One activation per layer:
+    // Conv2D -> MaxPool2D -> Conv2D -> MaxPool2D
+    // -> Flatten -> Dense -> Dense
+    let activation_refs = [
+        "relu",
+        "linear",
+        "relu",
+        "linear",
+        "linear",
+        "relu",
+        "softmax",
     ];
 
-    let activation_refs = ["relu", "relu", "softmax"];
+    let activations = activation_refs
+        .iter()
+        .map(|activation| activation.to_string())
+        .collect();
 
-    let mut network = Network::from_random(
-        &architecture,
-        "relu",
-        Some(seed),
-    );
+    // CNN architecture metadata for experiment logging.
+    // 1 input channel, 16 and 32 convolution filters,
+    // 800 flattened features, 128 hidden units, 10 outputs.
+    let architecture = vec![1, 16, 32, 800, 128, 10];
 
     let epochs = 30;
     let batch_size = 32;
     let learning_rate = 0.001;
 
-    let mut optimizer = Adam::new(&network, learning_rate);
+    // Initialize Adam using the network's parameters.
+    let mut optimizer = {
+        let parameters = network.parameters();
+        Adam::new(&parameters, learning_rate)
+    };
 
     let early_stopping = EarlyStopping {
         patience: 5,

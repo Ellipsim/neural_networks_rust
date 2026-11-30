@@ -1,39 +1,40 @@
-
-use ndarray::Array2;
+use ndarray::ArrayD;
 
 #[derive(Clone, Debug)]
-pub struct LayerGradients {
-    pub weights: Array2<f32>,
-    pub biases: Array2<f32>,
+pub struct ParameterGradients {
+    pub values: ArrayD<f32>,
 }
 
 #[derive(Clone, Debug)]
 pub struct NetworkGradients {
-    pub layers: Vec<LayerGradients>,
+    pub parameters: Vec<ParameterGradients>,
 }
 
 impl NetworkGradients {
     pub fn new() -> Self {
         Self {
-            layers: Vec::new(),
+            parameters: Vec::new(),
         }
     }
 
     pub fn add_assign(&mut self, other: &Self) {
-        assert_eq!(self.layers.len(), other.layers.len());
+        assert_eq!(self.parameters.len(), other.parameters.len());
 
-        for (layer, other_layer) in
-            self.layers.iter_mut().zip(&other.layers)
+        for (gradient, other_gradient) in
+            self.parameters.iter_mut().zip(&other.parameters)
         {
-            layer.weights += &other_layer.weights;
-            layer.biases += &other_layer.biases;
+            assert_eq!(
+                gradient.values.shape(),
+                other_gradient.values.shape()
+            );
+
+            gradient.values += &other_gradient.values;
         }
     }
 
     pub fn scale(&mut self, factor: f32) {
-        for layer in &mut self.layers {
-            layer.weights.mapv_inplace(|x| x * factor);
-            layer.biases.mapv_inplace(|x| x * factor);
+        for gradient in &mut self.parameters {
+            gradient.values.mapv_inplace(|x| x * factor);
         }
     }
 }
