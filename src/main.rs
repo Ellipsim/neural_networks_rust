@@ -373,6 +373,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let run_path = log_experiment(
         &config,
         &outcome,
+        &train_evaluation,
         &evaluation,
         training_seconds,
         evaluation_seconds,

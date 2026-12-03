@@ -45,6 +45,7 @@ const SUMMARY_COLUMNS: &[&str] = &[
     "test_loss",
     "test_accuracy",
     "test_error_percent",
+    "train_error_percent",
     "correct_predictions",
     "total_images",
     "notes",
@@ -85,6 +86,7 @@ fn sanitize(text: &str) -> String {
 pub fn log_experiment(
     config: &ExperimentConfig,
     outcome: &TrainingOutcome,
+    training_evaluation: &EvaluationResult,
     evaluation: &EvaluationResult,
     training_seconds: f64,
     evaluation_seconds: f64,
@@ -160,6 +162,11 @@ pub fn log_experiment(
         * (evaluation.total_images - evaluation.correct_predictions) as f64
         / evaluation.total_images as f64;
 
+    // Error on the training set, measured with the final (restored best) weights.
+    let train_error_percent = 100.0
+        * (training_evaluation.total_images - training_evaluation.correct_predictions) as f64
+        / training_evaluation.total_images as f64;
+
     let row = vec![
         run_id,
         git_revision(),
@@ -183,6 +190,7 @@ pub fn log_experiment(
         format!("{:.6}", evaluation.average_loss),
         format!("{:.6}", evaluation.accuracy),
         format!("{:.4}", test_error_percent),
+        format!("{:.4}", train_error_percent),
         evaluation.correct_predictions.to_string(),
         evaluation.total_images.to_string(),
         sanitize(&config.notes),
