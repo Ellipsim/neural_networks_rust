@@ -22,6 +22,15 @@ pub struct TrainingResult {
 }
 
 #[derive(Clone, Debug)]
+pub struct TrainingOutcome {
+    pub history: Vec<TrainingResult>,
+    pub epochs_run: usize,
+    pub best_epoch: usize,
+    pub best_validation_loss: f32,
+    pub best_validation_accuracy: f32,
+}
+
+#[derive(Clone, Debug)]
 pub struct EarlyStopping {
     pub patience: usize,
     pub min_delta: f32,
@@ -37,7 +46,7 @@ pub fn train<O: Optimizer>(
     batch_size: usize,
     seed: u64,
     early_stopping: EarlyStopping,
-) -> Vec<TrainingResult> {
+) -> TrainingOutcome {
     assert!(batch_size > 0, "Batch size must be greater than zero");
     assert!(!network.layers.is_empty(), "Network must have at least one layer");
     assert!(dataset.rows > 0 && dataset.cols > 0);
@@ -69,6 +78,8 @@ pub fn train<O: Optimizer>(
     let mut best_validation_loss = f32::INFINITY;
     let mut epochs_without_improvement = 0;
     let mut best_parameters: Option<Vec<ndarray::ArrayD<f32>>> = None;
+    let mut best_epoch = 0;
+    let mut best_validation_accuracy = 0.0_f32;
 
     let total_images = dataset.labels.len();
     let mut history = Vec::with_capacity(epochs);
@@ -202,8 +213,21 @@ pub fn train<O: Optimizer>(
             validation_accuracy: validation_result.accuracy,
         });
 
+        // Progress report, printed as soon as the epoch finishes.
+        println!(
+            "Epoch {}/{} | Training loss: {:.4} | Training accuracy: {:.2}% | Validation loss: {:.4} | Validation accuracy: {:.2}%",
+            epoch + 1,
+            epochs,
+            average_loss,
+            accuracy * 100.0,
+            validation_loss,
+            validation_result.accuracy * 100.0,
+        );
+
         if validation_loss < best_validation_loss - early_stopping.min_delta {
             best_validation_loss = validation_loss;
+            best_epoch = epoch + 1;
+            best_validation_accuracy = validation_result.accuracy;
             epochs_without_improvement = 0;
 
             best_parameters = Some(
@@ -244,5 +268,11 @@ pub fn train<O: Optimizer>(
         }
     }
 
-    history
+    TrainingOutcome {
+        epochs_run: history.len(),
+        history,
+        best_epoch,
+        best_validation_loss,
+        best_validation_accuracy,
+    }
 }
