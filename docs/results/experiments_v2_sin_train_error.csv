@@ -1,0 +1,6 @@
+run_id,git_revision,model,architecture,activations,optimizer,learning_rate,batch_size,max_epochs,epochs_run,best_epoch,seed,patience,min_delta,validation_size,training_seconds,evaluation_seconds,validation_loss,validation_accuracy,test_loss,test_accuracy,test_error_percent,correct_predictions,total_images,notes
+run_1796336970785,fd67c54-dirty,softmax,784-10,softmax,sgd,0.100000,32,100,23,13,42,10,0.001000,10000,2.526,0.011,0.285085,0.920000,0.270134,0.924600,7.5400,9246,10000,E1 softmax
+run_1796336983795,fd67c54-dirty,cnn,1-16-32-800-128-10,relu-linear-relu-linear-linear-relu-softmax,adam,0.001000,32,30,10,5,42,5,0.001000,10000,81.964,0.808,0.038221,0.988500,0.036694,0.989100,1.0900,9891,10000,
+run_1796337084503,fd67c54-dirty,mlp,784-128-64-10,relu-relu-softmax,adam,0.000300,32,30,13,8,42,5,0.001000,10000,7.957,0.027,0.080882,0.975800,0.076406,0.978000,2.2000,9780,10000,E2 adam lr=0.0003
+run_1796337091378,fd67c54-dirty,mlp,784-128-64-10,relu-relu-softmax,adam,0.001000,32,30,9,4,42,5,0.001000,10000,6.560,0.027,0.085724,0.975300,0.076010,0.975900,2.4100,9759,10000,E2 adam lr=0.001
+run_1796337097083,fd67c54-dirty,mlp,784-128-64-10,relu-relu-softmax,adam,0.003000,32,30,8,3,42,5,0.001000,10000,5.393,0.026,0.107035,0.969200,0.098186,0.971000,2.9000,9710,10000,E2 adam lr=0.003
