@@ -1,3 +1,7 @@
 /target
 /experiments/*
 /docs/results/runs/
+/docs/[Mm]emoria*
+scripts
+docs/figs   
+figs
